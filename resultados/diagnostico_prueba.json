@@ -1,0 +1,11 @@
+{
+  "modelo": "Ridge polinómica",
+  "hogar_miembros": 9,
+  "hogar_perceptores": 7,
+  "max_perceptores_entrenamiento": 6,
+  "max_miembros_entrenamiento": 10,
+  "gasto_real_soles": 290.47645399305554,
+  "gasto_predicho_soles": 0.28585327707814684,
+  "parte_del_error_%": 47.313579229976376,
+  "mse_prueba_sin_ese_hogar": 0.24829235818964407
+}

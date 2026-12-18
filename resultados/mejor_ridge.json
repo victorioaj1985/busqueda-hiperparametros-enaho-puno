@@ -1,0 +1,10 @@
+{
+  "grado": 4,
+  "alpha": 31.622776601683793,
+  "mse_validacion": 0.23057687387054818,
+  "combinaciones": 60,
+  "ajustes": 300,
+  "segundos": 1.9372227249999696,
+  "error_estandar": 0.012263542200577127,
+  "grado_regla_1ee": 2
+}

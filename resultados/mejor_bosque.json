@@ -1,0 +1,7 @@
+{
+  "metodo": "Malla",
+  "max_depth": 5,
+  "min_samples_leaf": 1,
+  "max_features": 0.5,
+  "mse_validacion": 0.23448772678353827
+}

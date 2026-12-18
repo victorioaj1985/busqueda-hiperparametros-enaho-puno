@@ -1,0 +1,22 @@
+RESUMEN - Búsqueda de hiperparámetros con la ENAHO 2025 (Puno)
+==============================================================
+Hogares: 1079 (entrenamiento 863, prueba 216)
+y = ln(gasto mensual por persona); X = ln(ingreso por persona), miembros, perceptores, rural
+
+Error (MSE) en validación: por defecto -> con búsqueda
+  - Ridge polinómica: 0.2437 -> 0.2306 (mejora 5.4 %)  [grado 4, alpha = 31.6]
+  - KNN: 0.2674 -> 0.2391 (mejora 10.6 %)  [k = 40, uniform]
+  - Bosque aleatorio: 0.2827 -> 0.2345 (mejora 17.0 %)  [max_depth = 5, min_samples_leaf = 1, max_features = 0.50]
+
+Malla vs. aleatoria (bosque aleatorio):
+  - Malla: 160 ajustes, 10.9 s, mejor MSE 0.2345
+  - Aleatoria: 60 ajustes, 3.7 s, mejor MSE 0.2365
+
+Validación anidada (error honesto de todo el proceso):
+  - Ridge polinómica: 0.2317 (búsqueda simple 0.2306)
+  - KNN: 0.2430 (búsqueda simple 0.2391)
+  - Bosque aleatorio: 0.2379 (búsqueda simple 0.2345)
+
+Modelo final (menor error en la búsqueda): Ridge polinómica (grado 4, alpha = 31.6)
+  MSE en prueba = 0.4691, R² en prueba = -0.184
+  Un hogar de prueba con 7 perceptores (máximo en entrenamiento: 6) explica el 47 % de ese error; sin él, MSE = 0.2483.

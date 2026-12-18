@@ -1,0 +1,8 @@
+{
+  "k": 40,
+  "ponderacion": "uniform",
+  "mse_validacion": 0.2390626949984198,
+  "combinaciones": 200,
+  "ajustes": 1000,
+  "segundos": 6.610139057000026
+}
