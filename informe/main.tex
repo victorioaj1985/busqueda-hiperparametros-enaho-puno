@@ -1,0 +1,656 @@
+% =====================================================================
+%  Búsqueda de hiperparámetros aplicada a la ENAHO 2025 (Puno)
+%  Artículo. Compila en Overleaf con pdfLaTeX (por defecto).
+%  Las figuras van en la carpeta figuras/ (o ../graficas/ en el repositorio).
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{babel}
+\babelprovide[import, main]{spanish}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{icomma}
+\usepackage{graphicx}
+\usepackage{booktabs, tabularx, array}
+\usepackage[table]{xcolor}
+\usepackage{caption}
+\usepackage{placeins}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figuras/}{../graficas/}}
+\definecolor{teal}{HTML}{006973}
+
+\addto\captionsspanish{%
+  \renewcommand{\figurename}{Figura}%
+  \renewcommand{\tablename}{Tabla}%
+  \renewcommand{\abstractname}{Resumen}%
+  \renewcommand{\refname}{Referencias}}
+
+\captionsetup{font=small, labelfont=bf, labelsep=period, margin=0.5cm}
+\captionsetup[table]{position=top}
+\setlist{itemsep=1pt, topsep=3pt}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.12}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.75}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\itshape Búsqueda de hiperparámetros con la ENAHO 2025 (Puno)}
+\fancyhead[R]{\small\itshape Ciencia de Datos I}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newcommand{\MSE}{\operatorname{MSE}}
+\newcommand{\CV}{\operatorname{CV}}
+
+% =====================================================================
+\begin{document}
+
+\thispagestyle{plain}
+\begin{center}
+{\LARGE\bfseries Búsqueda de hiperparámetros con validación cruzada:\\[2pt]
+predicción del gasto de los hogares\\[2pt] de Puno (ENAHO 2025)\par}
+\vspace{14pt}
+{\large Victor Serapio Aquize Jimenez\par}
+\vspace{3pt}
+{\small Universidad Nacional del Altiplano, Puno, Perú\\
+Curso: Ciencia de Datos I (2026-II) \,·\, Tema: Búsqueda de hiperparámetros\par}
+\vspace{3pt}
+{\small Diciembre de 2026\par}
+\end{center}
+
+\vspace{4pt}
+\begin{abstract}
+\noindent
+Los hiperparámetros controlan la complejidad de un modelo y no se aprenden de los datos,
+por lo que deben elegirse con un procedimiento que no use la información de evaluación.
+Este trabajo aplica la búsqueda de hiperparámetros con validación cruzada de 5 pliegues
+para predecir el logaritmo del gasto mensual por persona de 1\,079 hogares de Puno
+(ENAHO 2025, INEI) a partir del ingreso por persona, el número de miembros, el número de
+perceptores y la zona de residencia. Se separó un 20\,\% de prueba y, con el 80\,\%
+restante, se ajustaron una regresión Ridge polinómica y un modelo de K vecinos más
+cercanos mediante búsqueda en malla, y un bosque aleatorio mediante búsqueda en malla y
+búsqueda aleatoria. La búsqueda redujo el error de validación de los tres modelos
+respecto de sus valores por defecto (5,4\,\%, 10,6\,\% y 17,0\,\%). La búsqueda aleatoria
+alcanzó un error solo 0,9\,\% mayor que la malla con 60 ajustes en lugar de 160, y la
+validación anidada mostró un optimismo de entre 0,5\,\% y 1,7\,\% en el mejor error. En
+el conjunto de prueba, el bosque aleatorio ($\MSE = 0,252$; $R^2 = 0,364$) y KNN mejoraron
+con la búsqueda, pero el modelo de menor error de validación, un polinomio de grado~4,
+falló ($R^2 = -0,184$) porque un hogar con más perceptores que cualquiera de
+entrenamiento concentró el 47\,\% del error. Se concluye que la búsqueda mejora los
+modelos, pero optimiza el error promedio y no la robustez, por lo que el espacio de
+búsqueda y el conjunto de prueba independiente son parte esencial del procedimiento.
+
+\vspace{6pt}\noindent
+\textbf{Palabras clave:} hiperparámetros; GridSearchCV; RandomizedSearchCV; validación
+anidada; bosque aleatorio; ENAHO; Puno.
+\end{abstract}
+
+% =====================================================================
+\section{Introducción}
+
+Puno es uno de los departamentos con mayor pobreza monetaria del Perú: en 2025 alcanzó
+37,5\,\%, frente a 25,7\,\% en el promedio nacional \cite{peruano2026}. El INEI mide la
+pobreza monetaria comparando el gasto mensual por persona del hogar con una línea de
+pobreza \cite{inei2026dicc}; por ello, predecir el gasto de los hogares a partir de
+características observables es relevante para el análisis de las condiciones de vida en
+la región.
+
+Casi todos los modelos de aprendizaje automático tienen \emph{hiperparámetros}: valores
+que el analista fija antes del entrenamiento y que determinan cuán flexible es el modelo,
+como el grado de un polinomio, la fuerza de una penalización, el número de vecinos o la
+profundidad de un árbol. Las bibliotecas ofrecen valores por defecto razonables, pero no
+necesariamente adecuados para cada conjunto de datos \cite{probst2019}. La búsqueda de
+hiperparámetros prueba de forma sistemática muchas combinaciones y elige la que minimiza
+el error estimado con validación cruzada \cite{hastie2009,james2021}. Sus dos estrategias
+más usadas son la búsqueda en malla, que evalúa todas las combinaciones de una lista, y la
+búsqueda aleatoria, que evalúa un número fijo de combinaciones sorteadas
+\cite{bergstra2012}.
+
+El objetivo de este trabajo es aplicar la búsqueda de hiperparámetros a tres modelos de
+regresión con datos reales de la ENAHO 2025 de Puno, y responder cuatro preguntas:
+(i) ¿cuánto mejora cada modelo frente a sus valores por defecto?; (ii) ¿la búsqueda
+aleatoria logra resultados comparables a la malla con menor costo?; (iii) ¿qué tan
+optimista es el mejor error que reporta la búsqueda?; y (iv) ¿se mantienen las mejoras en
+un conjunto de prueba que no participó en ninguna decisión?
+
+El documento se organiza así: la sección~\ref{sec:marco} resume los conceptos; la
+sección~\ref{sec:datos} describe los datos; la sección~\ref{sec:metodo}, la metodología;
+la sección~\ref{sec:resultados} presenta los resultados; y las secciones
+\ref{sec:discusion} a \ref{sec:conclusiones} contienen la discusión, las limitaciones y
+las conclusiones.
+
+% =====================================================================
+\section{Marco conceptual}\label{sec:marco}
+
+\paragraph{Parámetros e hiperparámetros.}
+Un modelo $\hat f_{\lambda}$ tiene parámetros, que se estiman con los datos (por ejemplo,
+los coeficientes de una regresión), e hiperparámetros $\lambda$, que se fijan antes del
+ajuste. Si $\lambda$ se eligiera por el error de entrenamiento, se favorecería siempre el
+modelo más flexible, que memoriza el ruido de la muestra (\emph{sobreajuste})
+\cite{hastie2009}.
+
+\paragraph{Búsqueda con validación cruzada.}
+Sea $\Lambda$ el espacio de búsqueda. Con $K$ pliegues, para cada $\lambda\in\Lambda$ se
+calcula
+\begin{equation}
+\CV(\lambda) = \frac{1}{K}\sum_{k=1}^{K}\MSE_k(\lambda),\qquad
+\MSE_k(\lambda) = \frac{1}{|V_k|}\sum_{i\in V_k}\bigl(y_i - \hat f_{\lambda}^{(-k)}(x_i)\bigr)^2 ,
+\end{equation}
+donde $\hat f_{\lambda}^{(-k)}$ se entrena sin el pliegue $V_k$. Se elige
+$\hat\lambda = \arg\min_{\lambda\in\Lambda}\CV(\lambda)$ y el modelo se reajusta con todos
+los datos de entrenamiento.
+
+\paragraph{Malla y búsqueda aleatoria.}
+La búsqueda en malla define una lista de valores para cada hiperparámetro y evalúa todas
+sus combinaciones; su costo crece de forma multiplicativa con el número de
+hiperparámetros. La búsqueda aleatoria sortea un número fijo de combinaciones desde
+distribuciones; como suele haber pocos hiperparámetros que influyen de verdad, explora
+más valores distintos de cada uno con el mismo presupuesto \cite{bergstra2012}.
+
+\paragraph{Sesgo de selección y validación anidada.}
+$\CV(\hat\lambda)$ es el mínimo de muchas estimaciones con ruido, por lo que tiende a ser
+optimista: la combinación ganadora pudo ganar en parte por azar
+\cite{varma2006,cawley2010}. La validación anidada corrige esto: un ciclo externo separa
+pliegues que la búsqueda no ve, y la búsqueda completa se repite en cada ciclo interno.
+Una alternativa complementaria es reservar desde el inicio un conjunto de prueba que solo
+se usa una vez, al final.
+
+\paragraph{Regla de un error estándar.}
+Cuando varias combinaciones tienen errores parecidos, puede elegirse la más simple cuyo
+error no supere el mínimo más un error estándar del mínimo \cite{hastie2009}.
+
+% =====================================================================
+\section{Datos}\label{sec:datos}
+
+\subsection{Fuente}
+Se utilizó el módulo 34 (\emph{Sumarias, variables calculadas}) de la ENAHO 2025,
+metodología actualizada, periodo anual \cite{inei2026enaho}. Este módulo tiene una fila
+por hogar con el ingreso, el gasto y otras variables del hogar ya calculadas por el INEI.
+La Tabla~\ref{tab:ficha} resume la ficha técnica.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Ficha de los datos.}\label{tab:ficha}
+\begin{tabularx}{0.92\linewidth}{>{\bfseries}p{3.4cm}X}
+\toprule
+Encuesta & ENAHO, Condiciones de Vida y Pobreza, metodología actualizada (INEI)\\
+Año y periodo & 2025, anual (enero--diciembre)\\
+Módulo & 34, Sumarias (variables calculadas), archivo \texttt{Sumaria-2025}\\
+Enlace oficial & \url{https://proyectos.inei.gob.pe/microdatos/}\\
+Archivo nacional & 33\,702 hogares y 161 variables\\
+Muestra usada & 1\,079 hogares de Puno (UBIGEO 21xxxx): 465 urbanos y 614 rurales\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+El archivo nacional no se descargó del servidor del INEI, sino de una copia pública en
+GitHub que lo reproduce en el formato original \cite{copia2026}. Su fidelidad se verificó
+de tres maneras: (i) coincide en los 33\,702 hogares y en el 100\,\% de los valores
+comparados con una segunda copia independiente \cite{copia2026b}; (ii) con estos datos se
+reproducen exactamente las tasas oficiales de pobreza monetaria de 2025, 25,7\,\% en el
+Perú y 37,5\,\% en Puno \cite{peruano2026}; y (iii) la condición de pobreza del archivo
+coincide en el 100\,\% de los hogares con la regla oficial. Las filas de Puno se
+conservaron sin modificaciones.
+
+\subsection{Variables}
+La variable objetivo es el logaritmo del gasto total mensual por persona,
+\begin{equation}
+y = \ln\!\left(\frac{\text{GASHOG2D}}{12\cdot\text{MIEPERHO}}\right),
+\end{equation}
+y los predictores son: el logaritmo del ingreso neto mensual por persona,
+$\ln(\text{INGHOG2D}/(12\cdot\text{MIEPERHO}))$; el número de miembros del hogar
+(MIEPERHO); el número de perceptores de ingreso (PERCEPHO); y un indicador de zona
+rural (ESTRATO 6, 7 u 8). Ningún hogar presentó ingreso o gasto nulo, por lo que no se
+eliminaron observaciones.
+
+\subsection{Descripción}
+La Tabla~\ref{tab:desc} resume las variables. El logaritmo del gasto se correlaciona
+positivamente con el logaritmo del ingreso (0,529) y negativamente con la zona rural
+($-0,305$), el número de miembros ($-0,247$) y el de perceptores ($-0,104$). La mediana del
+gasto por persona es S/~616 en la zona urbana y S/~434 en la rural
+(Figura~\ref{fig:datos}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Estadísticas descriptivas de los 1\,079 hogares de Puno.}\label{tab:desc}
+\begin{tabular}{lrrrr}
+\toprule
+Variable & Promedio & Mediana & Mínimo & Máximo\\
+\midrule
+Ingreso mensual por persona (S/) & 815,12 & 559,67 & 46,65 & 8\,150,32\\
+Gasto mensual por persona (S/)   & 613,43 & 490,92 & 58,25 & 4\,911,21\\
+Miembros del hogar               & 2,74 & 2 & 1 & 10\\
+Perceptores de ingreso           & 1,77 & 2 & 0 & 7\\
+Zona rural (proporción)          & 0,57 & -- & 0 & 1\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\linewidth]{00_datos.png}
+\caption{Gasto e ingreso mensual por persona de los hogares de Puno, por zona (escalas
+logarítmicas). Fuente: ENAHO 2025, INEI.}
+\label{fig:datos}
+\end{figure}
+
+% =====================================================================
+\section{Metodología}\label{sec:metodo}
+
+\subsection{Partición y línea base}
+Los 1\,079 hogares se dividieron al inicio en 80\,\% de entrenamiento (863 hogares) y
+20\,\% de prueba (216 hogares), estratificando por zona y con semilla 42. Todas las
+búsquedas usaron solo el entrenamiento, con validación cruzada de 5 pliegues (K-Fold con
+mezcla y semilla 42) y el error cuadrático medio (MSE) como criterio. Como línea base se
+calculó el error de cada modelo con los valores por defecto de scikit-learn.
+
+\subsection{Modelos y espacios de búsqueda}
+Se usaron tres modelos de naturaleza distinta (Tabla~\ref{tab:espacios}):
+\begin{itemize}
+  \item \textbf{Ridge polinómica:} estandarización, términos polinómicos de grado $d$ y
+        regresión Ridge \cite{hoerl1970}, que penaliza la suma de los coeficientes al
+        cuadrado con fuerza $\alpha$.
+  \item \textbf{K vecinos más cercanos (KNN):} estandarización y promedio del gasto de los
+        $k$ hogares más parecidos \cite{cover1967}, con pesos iguales (\texttt{uniform}) o
+        inversos a la distancia (\texttt{distance}).
+  \item \textbf{Bosque aleatorio:} promedio de 150 árboles de regresión entrenados con
+        remuestras \cite{breiman2001}.
+\end{itemize}
+La estandarización se incluyó dentro de un \emph{Pipeline}, de modo que en cada pliegue se
+calcula solo con los datos de entrenamiento de ese pliegue.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Hiperparámetros, valores por defecto y espacios de búsqueda.}\label{tab:espacios}
+\begin{tabularx}{\linewidth}{l l l X r}
+\toprule
+Modelo & Hiperparámetro & Defecto & Espacio de búsqueda & Combinaciones\\
+\midrule
+Ridge & grado $d$ & 1 & $\{1,2,3,4\}$ & \\
+      & $\alpha$ & 1 & 15 valores entre $10^{-3}$ y $10^{4}$ (escala log.) & 60\\
+\addlinespace
+KNN & $k$ & 5 & $\{1,2,\dots,100\}$ & \\
+    & ponderación & uniforme & uniforme, distancia & 200\\
+\addlinespace
+Bosque (malla) & \texttt{max\_depth} & sin límite & $\{3, 5, 8, \text{sin límite}\}$ & \\
+               & \texttt{min\_samples\_leaf} & 1 & $\{1, 5, 10, 20\}$ & \\
+               & \texttt{max\_features} & 1,0 & $\{0,5;\ 1,0\}$ & 32\\
+\addlinespace
+Bosque (aleatoria) & \texttt{max\_depth} & & entero uniforme entre 2 y 15 & \\
+                   & \texttt{min\_samples\_leaf} & & entero uniforme entre 1 y 40 & \\
+                   & \texttt{max\_features} & & uniforme entre 0,3 y 1,0 & 12\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Procedimiento}
+La Figura~\ref{fig:flujo} resume el proceso. Las búsquedas en malla se hicieron con
+\texttt{GridSearchCV} y la aleatoria con \texttt{RandomizedSearchCV} (12 combinaciones,
+semilla 42). Para estimar el optimismo del mejor error se aplicó validación anidada:
+5 pliegues externos (semilla 7) y, dentro de cada uno, la búsqueda completa con 5 pliegues
+internos; para el bosque se usó la búsqueda aleatoria en el ciclo interno. Por último,
+cada modelo se reajustó con el 80\,\% de entrenamiento, con sus valores por defecto y con
+los mejores hiperparámetros, y se evaluó una sola vez en el 20\,\% de prueba. Se definió
+de antemano como modelo final el de menor error de validación.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{08_flujo_busqueda.png}
+\caption{Proceso seguido: separar la prueba, buscar con validación cruzada en el
+entrenamiento, elegir, reentrenar y evaluar una sola vez.}
+\label{fig:flujo}
+\end{figure}
+
+\subsection{Implementación y reproducibilidad}
+El análisis se realizó en Python con pandas \cite{mckinney2010}, SciPy \cite{virtanen2020},
+scikit-learn \cite{pedregosa2011} y matplotlib \cite{hunter2007}. El código está organizado
+en nueve scripts (preparación, exploración, partición, tres búsquedas, validación anidada,
+evaluación y gráficas) y se ejecuta completo con \texttt{python codigo/ejecutar\_todo.py}.
+Con las mismas semillas se obtienen los mismos errores; solo los tiempos de cómputo
+dependen del equipo.
+
+% =====================================================================
+\section{Resultados}\label{sec:resultados}
+
+\subsection{Línea base}
+Con los valores por defecto, el error de validación fue 0,2437 para Ridge (grado 1,
+$\alpha=1$), 0,2674 para KNN ($k=5$) y 0,2827 para el bosque aleatorio. El modelo más
+flexible obtuvo el mayor error: sus árboles sin límite de profundidad y con hojas de un
+solo hogar memorizan la muestra.
+
+\subsection{Ridge polinómica: búsqueda en malla}
+La Figura~\ref{fig:ridge} muestra el error de las 60 combinaciones (300 ajustes). La mejor
+fue grado~4 con $\alpha = 31,6$ ($\CV = 0,2306$). Para $\alpha \geq 1\,000$ la penalización
+encoge demasiado los coeficientes y el error sube hasta 0,357 (subajuste); con valores
+pequeños de $\alpha$ el error cambia poco. Las diferencias entre grados fueron pequeñas: el
+mejor resultado del grado~2 fue 0,2339 y el del grado~3, 0,2346. Con un error estándar de
+0,0123, la regla de un error estándar habría elegido el grado~2 (límite 0,2428).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{02_mapa_calor_ridge.png}
+\caption{Error de validación (5 pliegues) de la regresión Ridge según el grado y $\alpha$.
+El recuadro marca la combinación elegida.}
+\label{fig:ridge}
+\end{figure}
+
+\subsection{K vecinos más cercanos}
+Se evaluaron 200 combinaciones (1\,000 ajustes). La Figura~\ref{fig:knn} muestra el
+compromiso entre sesgo y varianza: con $k=1$ el error de entrenamiento es cero y el de
+validación, 0,463 (sobreajuste); al aumentar $k$, ambos errores convergen. El mínimo se
+alcanzó con $k=40$ y ponderación uniforme ($\CV = 0,2391$), frente a 0,2674 con $k=5$. La
+ponderación por distancia fue peor en todos los casos (mejor valor: 0,2588 con $k=95$),
+porque reproduce exactamente cada hogar de entrenamiento.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\linewidth]{03_curva_knn.png}
+\caption{Error de entrenamiento y de validación de KNN según el número de vecinos
+(ponderación uniforme).}
+\label{fig:knn}
+\end{figure}
+
+\subsection{Bosque aleatorio: malla frente a búsqueda aleatoria}
+La Tabla~\ref{tab:malla_aleatoria} y las Figuras~\ref{fig:malla_aleatoria}
+y~\ref{fig:costo} comparan ambas estrategias. La malla encontró la mejor combinación
+(\texttt{max\_depth} = 5, \texttt{min\_samples\_leaf} = 1, \texttt{max\_features} = 0,5;
+$\CV = 0,2345$). La búsqueda aleatoria obtuvo 0,2365 (\texttt{max\_depth} = 8,
+\texttt{min\_samples\_leaf} = 15, \texttt{max\_features} = 0,86), un error 0,9\,\% mayor,
+con 2,7 veces menos ajustes y alrededor de un tercio del tiempo. En la malla, las dos
+peores combinaciones fueron las de árboles sin límite y hojas de un hogar (0,2827 y
+0,2937), lo que confirma que los valores por defecto sobreajustan.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Malla frente a búsqueda aleatoria en el bosque aleatorio.}\label{tab:malla_aleatoria}
+\begin{tabular}{lrrrr}
+\toprule
+Estrategia & Combinaciones & Ajustes & Tiempo (s)$^{a}$ & Mejor $\CV$\\
+\midrule
+Malla (\texttt{GridSearchCV})            & 32 & 160 & 10,9 & 0,2345\\
+Aleatoria (\texttt{RandomizedSearchCV})  & 12 & 60  & 3,7  & 0,2365\\
+\bottomrule
+\multicolumn{5}{l}{\footnotesize $^{a}$ En el equipo utilizado; varía de un equipo a otro.}
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\linewidth]{04_malla_vs_aleatoria.png}
+\caption{Combinaciones evaluadas por cada estrategia, coloreadas según su error de
+validación. El círculo marca la mejor.}
+\label{fig:malla_aleatoria}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{05_costo_vs_resultado.png}
+\caption{Costo y resultado de cada estrategia.}
+\label{fig:costo}
+\end{figure}
+
+\subsection{Efecto de la búsqueda}
+La Tabla~\ref{tab:antes_despues} y la Figura~\ref{fig:antes_despues} resumen la mejora en
+validación. El bosque aleatorio fue el más beneficiado (17,0\,\%), seguido de KNN
+(10,6\,\%) y Ridge (5,4\,\%). Tras la búsqueda, los tres modelos quedaron a menos de 0,009
+entre sí, una diferencia menor que la desviación estándar del error entre pliegues
+(entre 0,022 y 0,025).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Error de validación (5 pliegues) antes y después de la búsqueda.}
+\label{tab:antes_despues}
+\begin{tabularx}{\linewidth}{l r r r X}
+\toprule
+Modelo & Por defecto & Con búsqueda & Mejora & Hiperparámetros elegidos\\
+\midrule
+Ridge polinómica & 0,2437 & \textbf{0,2306} & 5,4\,\% & grado 4, $\alpha = 31,6$\\
+KNN              & 0,2674 & 0,2391 & 10,6\,\% & $k = 40$, uniforme\\
+Bosque aleatorio & 0,2827 & 0,2345 & 17,0\,\% & profundidad 5, hoja 1, 50\,\% de variables\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\linewidth]{01_antes_y_despues.png}
+\caption{Error de validación con valores por defecto y con búsqueda.}
+\label{fig:antes_despues}
+\end{figure}
+
+\subsection{Validación anidada}
+La Tabla~\ref{tab:anidada} y la Figura~\ref{fig:anidada} comparan el mejor error de cada
+búsqueda con el de la validación anidada. En los tres casos la anidada fue mayor, lo que
+confirma el sesgo optimista descrito en la sección~\ref{sec:marco}, aunque de magnitud
+pequeña (entre 0,5\,\% y 1,7\,\%).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Mejor error de la búsqueda frente a validación anidada (5 pliegues externos).}
+\label{tab:anidada}
+\begin{tabular}{lrrr}
+\toprule
+Modelo & Búsqueda simple & Anidada (desv. est.) & Optimismo\\
+\midrule
+Ridge polinómica & 0,2306 & 0,2317 (0,0195) & 0,5\,\%\\
+KNN              & 0,2391 & 0,2430 (0,0187) & 1,7\,\%\\
+Bosque aleatorio & 0,2345 & 0,2379 (0,0114) & 1,4\,\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\linewidth]{06_validacion_anidada.png}
+\caption{Mejor error de la búsqueda y error de la validación anidada.}
+\label{fig:anidada}
+\end{figure}
+
+\subsection{Evaluación final en el conjunto de prueba}
+La Tabla~\ref{tab:prueba} y la Figura~\ref{fig:prueba} presentan el error en los 216
+hogares de prueba. El bosque aleatorio y KNN mejoraron con la búsqueda (11,7\,\% y
+8,7\,\%) y alcanzaron un $R^2$ de 0,364 y 0,349. En cambio, el modelo definido de antemano
+como final ---Ridge de grado 4, el de menor error de validación--- obtuvo un error de 0,4691
+y un $R^2$ negativo, peor que su propia versión por defecto.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Error en el conjunto de prueba (216 hogares, no usados en ninguna búsqueda).}
+\label{tab:prueba}
+\begin{tabular}{lrrrr}
+\toprule
+Modelo & Por defecto & Con búsqueda & Cambio & $R^2$ con búsqueda\\
+\midrule
+Ridge polinómica & 0,2604 & 0,4691 & $-80,1$\,\% & $-0,184$\\
+KNN              & 0,2826 & 0,2580 & 8,7\,\% & 0,349\\
+Bosque aleatorio & 0,2854 & \textbf{0,2521} & 11,7\,\% & \textbf{0,364}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\linewidth]{07_evaluacion_prueba.png}
+\caption{Error en el conjunto de prueba con valores por defecto y con búsqueda.}
+\label{fig:prueba}
+\end{figure}
+
+El diagnóstico del error identificó la causa: un hogar de prueba con 9 miembros y
+7 perceptores, cuando el máximo de perceptores en el entrenamiento era 6. Fuera del rango
+observado, el polinomio de grado 4 extrapola de forma extrema: predijo un gasto de
+S/~0,29 por persona para un hogar que gastó S/~290. Ese solo hogar explica el 47\,\% del
+error de prueba; sin él, el MSE sería 0,2483. Este resultado se informa tal como se
+obtuvo: cambiar el modelo después de ver la prueba invalidaría su función de evaluación
+independiente.
+
+\FloatBarrier
+% =====================================================================
+\section{Discusión}\label{sec:discusion}
+
+Los resultados muestran que los valores por defecto no son una buena elección para estos
+datos. El caso más claro es el bosque aleatorio: con árboles sin límite y hojas de un solo
+hogar, sobreajusta, y limitar la profundidad o el tamaño de las hojas redujo el error en
+17\,\%. En KNN, cinco vecinos son demasiado pocos para una variable con tanta dispersión
+como el gasto; con 40 vecinos el modelo promedia el ruido. Estas mejoras se mantuvieron en
+el conjunto de prueba.
+
+La búsqueda aleatoria llegó a un error casi igual al de la malla con un tercio de los
+ajustes, en línea con \cite{bergstra2012}. En la malla, 4 valores por hiperparámetro ya
+generan 32 combinaciones; con más hiperparámetros, el costo de la malla crece mucho más
+rápido que el de la búsqueda aleatoria, cuyo presupuesto se fija de antemano.
+
+La validación anidada confirmó que el mejor error de una búsqueda es optimista, como
+advierten \cite{varma2006,cawley2010}, aunque aquí el sesgo fue pequeño porque los espacios
+de búsqueda eran moderados y los errores de las mejores combinaciones, muy parecidos.
+
+El resultado más importante es el fracaso de Ridge de grado 4 en la prueba. La búsqueda
+eligió la combinación con menor error \emph{promedio} en los pliegues, pero ningún pliegue
+contenía un hogar con más de 6 perceptores, de modo que la validación cruzada no pudo
+detectar el riesgo de extrapolación del polinomio. Los modelos basados en árboles y en
+vecinos no extrapolan: sus predicciones quedan dentro del rango observado del gasto, lo que
+los hace más robustos ante casos atípicos. Dos decisiones habrían reducido el riesgo sin
+mirar la prueba: limitar el espacio de búsqueda a grados bajos, o aplicar la regla de un
+error estándar, que con los resultados de validación habría elegido el grado~2. Cuando las
+diferencias entre candidatos son menores que la variabilidad entre pliegues, como aquí,
+conviene preferir el modelo más simple o más estable.
+
+% =====================================================================
+\section{Limitaciones}\label{sec:limitaciones}
+
+\begin{enumerate}
+  \item Las cuatro variables explican poco más de un tercio de la variación del gasto
+        ($R^2 = 0,364$ en la prueba con el mejor modelo).
+  \item El ingreso y el gasto provienen de la misma encuesta y están sujetos a error de
+        declaración.
+  \item Los espacios de búsqueda los definió el analista; otros espacios podrían producir
+        otro modelo ganador.
+  \item Con 863 hogares de entrenamiento, las diferencias entre los modelos ajustados son
+        menores que la variabilidad entre pliegues.
+  \item El conjunto de prueba tiene 216 hogares, por lo que su error depende de pocos casos
+        extremos, como se observó con Ridge.
+  \item No se usaron los factores de expansión; los resultados describen la muestra y no
+        constituyen estimaciones oficiales para la población de Puno.
+  \item El análisis corresponde a un solo año y departamento.
+  \item Los datos se obtuvieron de una copia pública del archivo del INEI, verificada pero
+        no descargada directamente del servidor oficial.
+\end{enumerate}
+
+% =====================================================================
+\section{Conclusiones}\label{sec:conclusiones}
+
+\begin{enumerate}
+  \item La búsqueda de hiperparámetros con validación cruzada redujo el error de los tres
+        modelos frente a sus valores por defecto: 17,0\,\% el bosque aleatorio, 10,6\,\% KNN
+        y 5,4\,\% Ridge polinómica.
+  \item La búsqueda aleatoria obtuvo un resultado casi igual al de la malla (0,9\,\% más de
+        error) con 60 ajustes en lugar de 160.
+  \item El mejor error de la búsqueda fue ligeramente optimista (entre 0,5\,\% y 1,7\,\%
+        según la validación anidada).
+  \item En el conjunto de prueba, el bosque aleatorio ajustado fue el mejor modelo
+        ($R^2 = 0,364$), y la búsqueda también mejoró a KNN.
+  \item El modelo de menor error de validación (Ridge de grado 4) falló en la prueba por la
+        extrapolación de un hogar fuera del rango de entrenamiento. La búsqueda optimiza el
+        error promedio, no la robustez: el diseño del espacio de búsqueda y un conjunto de
+        prueba independiente son tan importantes como la búsqueda misma.
+\end{enumerate}
+
+\section*{Disponibilidad de datos y código}
+Los datos de Puno, el código en Python, las figuras y las tablas de resultados se
+encuentran en el repositorio público del autor en GitHub, con instrucciones de
+reproducción en su archivo README:\\
+\url{https://github.com/victorioaj1985/busqueda-hiperparametros-enaho-puno}
+
+% =====================================================================
+\begin{thebibliography}{99}\small
+\setlength{\itemsep}{2pt}
+
+\bibitem{bergstra2012}
+Bergstra, J. y Bengio, Y. (2012). Random search for hyper-parameter optimization.
+\emph{Journal of Machine Learning Research}, 13, 281--305.
+
+\bibitem{breiman2001}
+Breiman, L. (2001). Random forests. \emph{Machine Learning}, 45(1), 5--32.
+
+\bibitem{cawley2010}
+Cawley, G. C. y Talbot, N. L. C. (2010). On over-fitting in model selection and subsequent
+selection bias in performance evaluation. \emph{Journal of Machine Learning Research}, 11,
+2079--2107.
+
+\bibitem{cover1967}
+Cover, T. y Hart, P. (1967). Nearest neighbor pattern classification. \emph{IEEE
+Transactions on Information Theory}, 13(1), 21--27.
+
+\bibitem{peruano2026}
+Diario Oficial El Peruano (2026). INEI: pobreza se redujo en 1,9\,\% en el
+2025 y afecta al 25,7\,\% de peruanos.
+\url{https://elperuano.pe/noticia/295035-inei-pobreza-se-redujo-en-19-en-el-2025-y-afecta-al-257-de-peruanos}
+
+\bibitem{hastie2009}
+Hastie, T., Tibshirani, R. y Friedman, J. (2009). \emph{The Elements of Statistical
+Learning} (2.ª ed.). Springer.
+
+\bibitem{hoerl1970}
+Hoerl, A. E. y Kennard, R. W. (1970). Ridge regression: Biased estimation for
+nonorthogonal problems. \emph{Technometrics}, 12(1), 55--67.
+
+\bibitem{hunter2007}
+Hunter, J. D. (2007). Matplotlib: A 2D graphics environment. \emph{Computing in Science
+\& Engineering}, 9(3), 90--95.
+
+\bibitem{inei2026enaho}
+Instituto Nacional de Estadística e Informática (2026). \emph{Encuesta Nacional de
+Hogares 2025: Condiciones de Vida y Pobreza, Módulo 34 Sumarias} [base de datos]. INEI.
+\url{https://proyectos.inei.gob.pe/microdatos/}
+
+\bibitem{inei2026dicc}
+Instituto Nacional de Estadística e Informática (2026). \emph{Diccionario de datos ENAHO
+2025}. INEI.
+
+\bibitem{james2021}
+James, G., Witten, D., Hastie, T. y Tibshirani, R. (2021). \emph{An Introduction to
+Statistical Learning} (2.ª ed.). Springer.
+
+\bibitem{mckinney2010}
+McKinney, W. (2010). Data structures for statistical computing in Python. En
+\emph{Proceedings of the 9th Python in Science Conference} (pp. 56--61).
+
+\bibitem{pedregosa2011}
+Pedregosa, F. et al. (2011). Scikit-learn: Machine learning in Python. \emph{Journal of
+Machine Learning Research}, 12, 2825--2830.
+
+\bibitem{probst2019}
+Probst, P., Wright, M. N. y Boulesteix, A.-L. (2019). Hyperparameters and tuning
+strategies for random forest. \emph{WIREs Data Mining and Knowledge Discovery}, 9(3),
+e1301.
+
+\bibitem{copia2026}
+russbell456 (2026). \emph{Inteligencia-Artificial} [repositorio con el archivo
+\texttt{Sumaria-2025.csv}]. GitHub.
+\url{https://github.com/russbell456/Inteligencia-Artificial}
+
+\bibitem{copia2026b}
+DBaldeonM (2026). \emph{EST145-datos} [repositorio con microdatos ENAHO 2025]. GitHub.
+\url{https://github.com/DBaldeonM/EST145-datos}
+
+\bibitem{varma2006}
+Varma, S. y Simon, R. (2006). Bias in error estimation when using cross-validation for
+model selection. \emph{BMC Bioinformatics}, 7, 91.
+
+\bibitem{virtanen2020}
+Virtanen, P. et al. (2020). SciPy 1.0: Fundamental algorithms for scientific computing in
+Python. \emph{Nature Methods}, 17, 261--272.
+
+\end{thebibliography}
+
+\end{document}
